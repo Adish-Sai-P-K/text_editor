@@ -77,16 +77,18 @@ void Refreshscreen(){
   write(STDOUT_FILENO,"\x1b[H",3);
 
 }
-int getcursor_position(int *rows,int* columns){
- char c;
-  if(write(STDIN_FILENO,"\xb1[6n",4)!=4) return -1;
-  printf("\r\n");
-  while(read(STDIN_FILENO,&c,1)){
-    if (iscntrl(c))
-    printf("%d\r\n",c);
-    else
-    printf("%d ('%c')\r\n",c,c);
+int getcursor_position(){
+ char buf[32];
+ unsigned int i=0;
+  if(write(STDIN_FILENO,"\x1b[6n",4)!=4) return -1;
+  
+  while(i< sizeof(buf)-1){
+    if(read(STDIN_FILENO,&buf[i],1)!=1) break;
+    if(buf[i]=='R') break;
+    i++;
 }
+buf[i]='\0';
+printf("\r\n&buf[1]: '%s'\r\n", &buf[1]);
 Readkey();
 return -1;
 }
@@ -96,7 +98,7 @@ return -1;
   if (1 || ioctl(STDOUT_FILENO,TIOCGWINSZ,&ws)==-1 || ws.ws_col==0) {
     if (write(STDOUT_FILENO,"\x1b[999C\x1b[999B",12) !=12) return -1;
     Readkey();
-    return getcursor_position(rows,columns);
+    return getcursor_position();
   }
   else{
   *columns = ws.ws_col;

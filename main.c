@@ -10,9 +10,16 @@
 #define VERSION "0.0.1"
 #define CTRL_KEY(X) ((X)&(0X1F))
 #define ABUF_INIT {NULL,0}
-
+enum editorKey {
+  ARROW_LEFT = 1000,
+  ARROW_RIGHT ,
+  ARROW_UP ,
+  ARROW_DOWN 
+};
 
 struct editorconfig {
+  int cx;
+  int cy;
   int screenrows;
   int screencolumns;
   struct termios org_termios;
@@ -63,22 +70,64 @@ void makeraw(){
   if(tcsetattr(STDIN_FILENO,TCSAFLUSH,&a)==-1) die("setattr");
 }
 
-char Readkey(){
+int Readkey(){
   char c;
   int nread;
   while((nread=read(STDIN_FILENO, &c,1))!=1){
-    if (nread==-1 && errno!=EAGAIN) die("read");
+    if (nread==-1 && errno!=EAGAIN) die("read");}
+    if (c=='\x1b'){
+    char seq[3];
+    if(read(STDIN_FILENO,&seq[0],1)!=1) return '\x1b';
+    if(read(STDIN_FILENO,&seq[1],1)!=1) return '\x1b';
+    
+    if (seq[0]=='['){
+      switch (seq[1]){
+        case 'A': return ARROW_LEFT;
+        case 'B': return ARROW_RIGHT;
+        case 'C': return ARROW_DOWN;
+        case 'D': return ARROW_UP;
+
+      }
+    }
+    return ('\x1b');
   }
+  else{
   return c;
 }
+  }
+
+void movecursor(int key){
+  switch (key){
+    case ARROW_DOWN:
+    E.cy++;
+    break;
+    case ARROW_UP:
+    E.cy--;
+    break;
+    case ARROW_LEFT:
+    E.cx--;
+    break;
+    case ARROW_RIGHT:
+    E.cx++;
+    break;
+  }
+}
+
+
 
 void processkey(){
-  char c=Readkey();
+  int c=Readkey();
   switch (c){
     case CTRL_KEY('q'):
       write(STDOUT_FILENO,"\x1b[2J",4);
       write(STDOUT_FILENO,"\x1b[H",3);
       exit(0);
+      break;
+    case ARROW_UP:
+    case ARROW_DOWN:
+    case ARROW_LEFT:
+    case ARROW_RIGHT:
+      movecursor(c);
       break;
   }
 }
@@ -112,11 +161,14 @@ void drawcolumns(struct abuf *ab){
 void Refreshscreen(){
   struct abuf ab= ABUF_INIT;
   abAppend(&ab, "\x1b[?25l", 6);
-   abAppend(&ab,"\x1b[H",3);
   abAppend(&ab,"\x1b[H",3);
+
   drawcolumns(&ab);
-  abAppend(&ab,"\x1b[H",3);
-   abAppend(&ab, "\x1b[?25h", 6);
+
+  char buf[32];
+  snprintf(buf,sizeof(buf),"\x1b[%d;%dH",E.cx+1,E.cy+1);
+  abAppend(&ab,buf,strlen(buf));
+  abAppend(&ab, "\x1b[?25h", 6);
 
   write(STDOUT_FILENO,ab.b,ab.len);
   abfree(&ab);
@@ -153,6 +205,8 @@ return 0;
  }
 }
 void initEditor(){
+  E.cx=0;
+  E.cy=0;
   if(getwindowsize(&E.screenrows,&E.screencolumns)==-1) die("initEditor");
 }
 

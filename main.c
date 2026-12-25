@@ -5,8 +5,10 @@
 #include <stdio.h>
 #include <errno.h>
 #include <sys/ioctl.h>
+#include<string.h>
 
 #define CTRL_KEY(X) ((X)&(0X1F))
+#define ABUF_INIT {NULL,0}
 
 
 struct editorconfig {
@@ -16,6 +18,21 @@ struct editorconfig {
 };
 
 struct editorconfig E;
+
+struct abuf{
+  char *b;
+  int len;
+};
+void abAppend(struct abuf* ab,const char *s,int len){
+char* new=realloc(ab->b,len+ab->len);
+if(new==NULL) return;
+memcpy(new+ab->len,s,len);
+ab->b=new;
+ab->len+=len;
+}
+void abfree(struct abuf * ab){
+  free(ab->b);
+}
 
 void die(const char *s){
 write(STDOUT_FILENO,"\x1b[2J",4);
@@ -63,21 +80,27 @@ void processkey(){
   }
 }
 
-void drawcolumns(){
-  for (int y=0;y<E.screenrows;y++){
-    write(STDOUT_FILENO,"~\r\n",3);
+void drawcolumns(struct abuf *ab){
+  int y;
+  for (y=0;y<E.screenrows;y++){
+    abAppend(ab,"~",1);
+    if (y<E.screenrows-1){
+    abAppend(ab,"\r\n",2);
   }
+}
 }
 
 
 void Refreshscreen(){
-  write(STDOUT_FILENO,"\x1b[2J",4);
-  write(STDOUT_FILENO,"\x1b[H",3);
-  drawcolumns();
-  write(STDOUT_FILENO,"\x1b[H",3);
-
+  struct abuf ab= ABUF_INIT;
+  abAppend(&ab,"\x1b[2J",4);
+  abAppend(&ab,"\x1b[H",3);
+  drawcolumns(&ab);
+  abAppend(&ab,"\x1b[H",3);
+  write(STDOUT_FILENO,ab.b,ab.len);
+  abfree(&ab);
 }
-int getcursor_position(){
+int getcursor_position(int *rows, int *cols){
  char buf[32];
  unsigned int i=0;
   if(write(STDIN_FILENO,"\x1b[6n",4)!=4) return -1;
@@ -88,17 +111,19 @@ int getcursor_position(){
     i++;
 }
 buf[i]='\0';
-printf("\r\n&buf[1]: '%s'\r\n", &buf[1]);
+if (buf[0]!='\x1b' || buf[1]!='[') return -1;
+if (sscanf(&buf[2],"%d;%d",rows,cols)!=2) return -1;
+
 Readkey();
-return -1;
+return 0;
 }
 
  int getwindowsize(int* rows, int* columns){
   struct winsize ws;
-  if (1 || ioctl(STDOUT_FILENO,TIOCGWINSZ,&ws)==-1 || ws.ws_col==0) {
+  if (ioctl(STDOUT_FILENO,TIOCGWINSZ,&ws)==-1 || ws.ws_col==0) {
     if (write(STDOUT_FILENO,"\x1b[999C\x1b[999B",12) !=12) return -1;
     Readkey();
-    return getcursor_position();
+    return getcursor_position(rows,columns);
   }
   else{
   *columns = ws.ws_col;
